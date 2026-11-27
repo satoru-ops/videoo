@@ -18,7 +18,7 @@ from PIL import Image
 
 from util import CACHE, info, load_json, warn
 
-VERSION = "cut-v3"
+VERSION = "cut-v4"
 LOGO_CANVAS = (1120, 388)      # 2x: marka sayfasındaki 560x194 iç alana oranlı
 LOGO_AREA_FRAC = 0.32          # her logonun hedef görsel alanı (tuval alanının %32'si)
 LOGO_MAX_W, LOGO_MAX_H = 0.92, 0.88
@@ -81,11 +81,22 @@ def flat_bg_alpha(rgb_u8, tol=None):
 
 
 # ----------------------------------------------------------------- alfa temizliği
-def clean_alpha(alpha, min_island=0.03, fill_holes=0.004):
-    """Küçük lekeleri siler, küçük delikleri doldurur, kenarı hafifçe yumuşatır."""
+def clean_alpha(alpha, min_island=0.03, fill_holes=0.004, fill_interior=False):
+    """Küçük lekeleri siler, küçük delikleri doldurur, kenarı hafifçe yumuşatır.
+
+    fill_interior=True: ürünün İÇİNDE kalan hiçbir bölge silinmez. Kenara (dış arka plana) bağlı olmayan
+    bütün boşluklar ve ince çatlaklar dolu kabul edilir; yalnızca ürünün dışındaki arka plan kaldırılır."""
     a = alpha.copy()
     a[a < 14] = 0
     h, w = a.shape
+    if fill_interior:
+        solid0 = (a > 60).astype(np.uint8)
+        k = max(3, int(round(max(h, w) * 0.008)) | 1)
+        closed = cv2.morphologyEx(solid0, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+        n0, lab0 = cv2.connectedComponents((1 - closed).astype(np.uint8), connectivity=4)
+        edge0 = [e for e in np.unique(np.concatenate([lab0[0], lab0[-1], lab0[:, 0], lab0[:, -1]])) if e != 0]
+        outside = np.isin(lab0, edge0)
+        a = np.where((~outside) & (solid0 == 0), 255, a).astype(np.uint8)
     binm = (a > 60).astype(np.uint8)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(binm, connectivity=8)
     if n > 1:
@@ -97,7 +108,7 @@ def clean_alpha(alpha, min_island=0.03, fill_holes=0.004):
     n2, lab2, st2, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
     border = set(np.unique(np.concatenate([lab2[0], lab2[-1], lab2[:, 0], lab2[:, -1]])))
     for i in range(1, n2):
-        if i not in border and st2[i, cv2.CC_STAT_AREA] < fill_holes * h * w:
+        if i not in border and (fill_interior or st2[i, cv2.CC_STAT_AREA] < fill_holes * h * w):
             a[lab2 == i] = 255
     a = cv2.erode(a, np.ones((3, 3), np.uint8))
     return cv2.GaussianBlur(a, (0, 0), 0.9)
@@ -183,7 +194,7 @@ def cutout_product(path):
             warn(f"{name}: arka plan otomatik temizlenemedi; görsel olduğu gibi kullanılıyor. "
                  "Şeffaf PNG koymanız önerilir.")
             alpha, method = np.full(rgb.shape[:2], 255, np.uint8), "temizlenmedi"
-        alpha = clean_alpha(alpha)
+        alpha = clean_alpha(alpha, fill_interior=_cfg().get("fill_interior", True))
         rgba = Image.fromarray(np.dstack([defringe(rgb, alpha), alpha]), "RGBA")
     rgba = _bbox_crop(rgba)
     rgba.save(out)

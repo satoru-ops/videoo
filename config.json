@@ -50,6 +50,8 @@
   "cutout": {
     "_not": "Ürün arka plan temizleme: engine = auto (rembg, olmazsa klasik) | rembg | classic | none. Şeffaf PNG verilen görsellere dokunulmaz.",
     "engine": "auto",
-    "model": "isnet-general-use"
+    "model": "isnet-general-use",
+    "fill_interior": true,
+    "_not2": "fill_interior: true ise yalnızca ürünün DIŞINDAKİ arka plan silinir; ürünün içindeki boşluklar/delikler korunur."
   }
 }
